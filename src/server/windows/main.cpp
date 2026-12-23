@@ -247,7 +247,7 @@ namespace {
   }
 
   void ServerStateImpl::on_exit_requested() {
-    ::DestroyWindow(g_window);
+    ::PostMessageW(g_window, WM_CLOSE, 0, 0);
   }
 
   void ServerStateImpl::on_grab_device_filters_message(
@@ -263,6 +263,10 @@ namespace {
   bool translate_keyboard_input(WPARAM wparam, const KBDLLHOOKSTRUCT& kbd) {
     const auto injected = (kbd.dwExtraInfo == injected_ident);
     if (injected)
+      return false;
+
+    // forward unicode input unmapped
+    if (kbd.vkCode == VK_PACKET)
       return false;
 
     // ignore remote desktop input
@@ -445,6 +449,11 @@ namespace {
   LRESULT CALLBACK window_proc(HWND window, UINT message,
       WPARAM wparam, LPARAM lparam) {
 
+    if (message == WM_CLOSE) {
+      ::DestroyWindow(window);
+      return 0;
+    }
+
     const auto lock = std::lock_guard(g_hook_callback_mutex);
 
     switch(message) {
@@ -511,11 +520,6 @@ namespace {
     }
     return DefWindowProcW(window, message, wparam, lparam);
   }
-
-  void show_notification(const char* message) {
-    MessageBoxA(nullptr, message, "keymapperd",
-      MB_ICONWARNING | MB_TOPMOST);
-  }
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
@@ -524,8 +528,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
     print_help_message();
     return 1;
   }
-  g_show_notification = &show_notification;
-
   const auto single_instance = LimitSingleInstance(
     "Global\\{E28F6E4E-A892-47ED-A6C2-DAC6AB8CCBFC}");
   if (single_instance.is_another_instance_running()) {
